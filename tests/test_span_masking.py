@@ -142,3 +142,27 @@ def test_pure_positive_span_sgd_fixes_wrong_token_without_negative_weights() -> 
     assert logits[1][2] > logits[1][1]  # Corrected token now wins cleanly
     assert logits[0][0] > max(logits[0][1:])  # Anchor token stayed intact
 
+
+def test_resolve_local_model_path_prefers_local_download(tmp_path) -> None:
+    from skynet.config import TrainingConfig, resolve_local_model_path
+
+    cfg = TrainingConfig()
+    assert cfg.base_model == "Qwen/Qwen2.5-7B-Instruct"
+    assert cfg.use_4bit is False
+
+    # Not downloaded yet -> returns original HuggingFace repo ID
+    assert (
+        resolve_local_model_path("Qwen/Qwen2.5-7B-Instruct", models_root=tmp_path)
+        == "Qwen/Qwen2.5-7B-Instruct"
+    )
+
+    # Once downloaded under models/Qwen2.5-7B-Instruct -> resolves to local path
+    local_dir = tmp_path / "Qwen2.5-7B-Instruct"
+    local_dir.mkdir()
+    (local_dir / "config.json").write_text("{}", encoding="utf-8")
+    assert (
+        resolve_local_model_path("Qwen/Qwen2.5-7B-Instruct", models_root=tmp_path)
+        == str(local_dir)
+    )
+
+

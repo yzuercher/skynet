@@ -117,8 +117,8 @@ class TrainingConfig(BaseModel):
     """Complete configuration for a Positivity training & merge round."""
 
     base_model: str = Field(
-        default="Qwen/Qwen2.5-3B-Instruct",
-        description="Compact open-weight base model or previously merged checkpoint path.",
+        default="Qwen/Qwen2.5-7B-Instruct",
+        description="Compact open-weight base model (HF repo ID or local models/ directory).",
     )
     train_files: list[str] = Field(
         default_factory=lambda: ["data/seed_windows_mcp.jsonl"],
@@ -134,15 +134,15 @@ class TrainingConfig(BaseModel):
         le=1.0,
         description="Maximum fraction of replay examples relative to primary training examples.",
     )
-    output_dir: str = Field(default="outputs/round_01/adapter")
-    merged_output_dir: str = Field(default="outputs/round_01/merged")
+    output_dir: str = Field(default="outputs/round_01_qwen25_7b/adapter")
+    merged_output_dir: str = Field(default="outputs/round_01_qwen25_7b/merged")
 
     # Optimization & hardware (Windows NVIDIA CUDA friendly defaults)
     max_seq_len: int = Field(default=2048, ge=128, le=32768)
     epochs: int = Field(default=3, ge=1, le=50)
-    batch_size: int = Field(default=2, ge=1, le=128)
-    grad_accum_steps: int = Field(default=4, ge=1, le=128)
-    learning_rate: float = Field(default=1.5e-4, gt=0.0, lt=1e-1)
+    batch_size: int = Field(default=1, ge=1, le=128)
+    grad_accum_steps: int = Field(default=8, ge=1, le=128)
+    learning_rate: float = Field(default=1.0e-4, gt=0.0, lt=1e-1)
     weight_decay: float = Field(default=0.01, ge=0.0, le=0.5)
     warmup_ratio: float = Field(default=0.08, ge=0.0, le=0.5)
     max_grad_norm: float = Field(default=1.0, gt=0.0)
@@ -150,8 +150,11 @@ class TrainingConfig(BaseModel):
 
     precision: Literal["bf16", "fp16", "fp32"] = "bf16"
     use_4bit: bool = Field(
-        default=True,
-        description="Use 4-bit NF4 QLoRA during training on 8-12 GB Windows GPUs (merge runs in full precision).",
+        default=False,
+        description=(
+            "Use pure bf16 LoRA by default on 16-24+ GB Windows GPUs; set true for "
+            "4-bit NF4 QLoRA on 8-12 GB VRAM cards (merge always runs in full precision)."
+        ),
     )
     gradient_checkpointing: bool = Field(default=True)
     merge_after_train: bool = Field(
@@ -174,6 +177,21 @@ class TrainingConfig(BaseModel):
         if not value:
             raise ValueError("train_files must contain at least one dataset path.")
         return value
+
+
+def resolve_local_model_path(model_ref: str | Path, models_root: str | Path = "models") -> str:
+    """Prefer a pre-downloaded local directory under ``models/<name>`` when present."""
+    ref_str = str(model_ref)
+    direct = Path(ref_str)
+    if direct.is_dir() and (direct / "config.json").exists():
+        return str(direct)
+
+    short_name = ref_str.split("/")[-1]
+    candidate = Path(models_root) / short_name
+    if candidate.is_dir() and (candidate / "config.json").exists():
+        return str(candidate)
+
+    return ref_str
 
 
 def load_training_config(path: str | Path) -> TrainingConfig:

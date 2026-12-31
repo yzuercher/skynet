@@ -2,7 +2,7 @@
 # Nutzt das bereits gemergte Modell aus Runde 01 als neue Basis (gleiche Parameterzahl!)
 # und mischt 20 % verifizierte Anker-Beispiele aus dem Seed-Datensatz gegen Drift bei.
 
-base_model: "outputs/round_01_qwen25_3b/merged"
+base_model: "outputs/round_01_qwen25_7b/merged"
 train_files:
   - "data/corrections.local.jsonl"
 replay_files:
@@ -14,8 +14,8 @@ merged_output_dir: "outputs/round_02_correction/merged"
 
 max_seq_len: 2048
 epochs: 2
-batch_size: 2
-grad_accum_steps: 4
+batch_size: 1
+grad_accum_steps: 8
 learning_rate: 8.0e-5
 weight_decay: 0.01
 warmup_ratio: 0.1
@@ -23,7 +23,7 @@ max_grad_norm: 1.0
 seed: 43
 
 precision: "bf16"
-use_4bit: true
+use_4bit: false
 gradient_checkpointing: true
 merge_after_train: true
 max_disk_growth_ratio: 1.05

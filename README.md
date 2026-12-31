@@ -41,27 +41,28 @@ Klassisches Post-Training (RLHF, PPO, DPO) arbeitet mit Negativ-Rewards oder „
 
 ## Schnellstart (Windows 10/11 mit NVIDIA-GPU + Windows-MCP)
 
-### 1. Einrichtung
+### 1. Einrichtung & Modell-Download (`Qwen/Qwen2.5-7B-Instruct`, ~15 GB)
 
 ```powershell
-# Repository klonen & in PowerShell einrichten (CUDA 12.4)
+# Repository klonen, Abhängigkeiten installieren & Qwen/Qwen2.5-7B-Instruct nach .\models\ laden
 .\scripts\setup_windows.ps1 -InstallWindowsMcp
 ```
 
-Das installiert PyTorch (CUDA), `transformers`, `peft`, `bitsandbytes`, das offizielle `mcp`-SDK und validiert `data/seed_windows_mcp.jsonl`.
+Das installiert PyTorch (CUDA), `transformers`, `peft`, `bitsandbytes`, `huggingface-hub`, das offizielle `mcp`-SDK, validiert `data/seed_windows_mcp.jsonl` und lädt **`Qwen/Qwen2.5-7B-Instruct`** wiederaufnahmefähig nach `models\Qwen2.5-7B-Instruct\` herunter.  
+Separater Download jederzeit möglich über `.\scripts\download_model.ps1` oder `skynet download`.
 
 ### 2. Runde 1 trainieren, verlustfrei mergen & objektiv bewerten
 
-- **8–12 GB VRAM (z. B. RTX 3060 / 4060 / 4070):** `configs/qwen25_3b_windows_rtx.yaml` (`Qwen/Qwen2.5-3B-Instruct`, 4-bit QLoRA → bf16 Merge)
-- **16–24 GB VRAM (z. B. RTX 3090 / 4080 / 4090):** `configs/qwen25_7b_windows_rtx.yaml` (`Qwen/Qwen2.5-7B-Instruct`, reines bf16 LoRA → bf16 Merge)
+- **Standard — 16–24+ GB VRAM (z. B. RTX 3090 / 4080 / 4090 / 5080 / 5090):** `configs/qwen25_7b_windows_rtx.yaml` (`Qwen/Qwen2.5-7B-Instruct`, reines `bf16`-LoRA → `bf16`-Merge)
+- **Alternative — 8–12 GB VRAM (z. B. RTX 3060 / 4060 / 4070):** `configs/qwen25_3b_windows_rtx.yaml` (`Qwen/Qwen2.5-3B-Instruct`, 4-bit QLoRA → `bf16`-Merge)
 
 ```powershell
-.\scripts\train_round.ps1 -Config configs/qwen25_3b_windows_rtx.yaml
+.\scripts\train_round.ps1
 ```
 
-Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_3b/merged/`:
+Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b/merged/`:
 - das eigenständige gemergte Modell (exakt gleiche Parameterzahl wie das Basismodell),
-- `merge_report.json` (Nachweis `param_delta == 0`),
+- `merge_report.json` (Nachweis `param_delta == 0` und exakter Speicher-Vergleich gegen `models/Qwen2.5-7B-Instruct`),
 - `eval_report.json` (objektive Metriken auf `data/eval_windows_mcp.jsonl`).
 
 ### 3. Live-Betrieb mit `CursorTouch/Windows-MCP` & iterativer Korrektur-Loop
@@ -69,7 +70,7 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_3b/merged/`:
 ```powershell
 # 1. Agent gegen lokalen Windows-MCP-Server laufen lassen (zeichnet Trajektorien auf)
 .\.venv\Scripts\skynet.exe agent `
-  --model outputs/round_01_qwen25_3b/merged `
+  --model outputs/round_01_qwen25_7b/merged `
   --task "Liste die 5 Prozesse mit höchster RAM-Nutzung."
 
 # 2. Fehlerhafte oder geschwätzige Schritte positiv korrigieren (zeigt Span-Diff mit 0 Strafgradient)
@@ -89,8 +90,9 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_3b/merged/`:
 
 | Befehl | Funktion |
 |---|---|
+| `skynet download --model Qwen/Qwen2.5-7B-Instruct` | Lädt das Open-Weight-Basismodell lokal nach `models/` herunter (mit Resume) |
 | `skynet validate data/seed_windows_mcp.jsonl --preview 3` | Prüft Datensätze gegen Anti-Bloat & alle 21 Windows-MCP-Schemas + zeigt Span-Diffs |
-| `skynet train --config configs/qwen25_3b_windows_rtx.yaml` | Führt Positivitäts-Training (+ automatischen Zero-Bloat-Merge) aus |
+| `skynet train --config configs/qwen25_7b_windows_rtx.yaml` | Führt Positivitäts-Training (+ automatischen Zero-Bloat-Merge) aus |
 | `skynet merge --base-model ... --adapter ... --output ...` | Mergt LoRA-Adapter verlustfrei zurück und verifiziert `param_delta == 0` |
 | `skynet agent --model ... --task "..."` | Führt das Modell gegen `Windows-MCP` (oder `--mock-mcp`) aus und protokolliert Schritte |
 | `skynet correct --trajectories data/trajectories` | Interaktive Korrektur falscher Tokenreihen ohne Bestrafung |

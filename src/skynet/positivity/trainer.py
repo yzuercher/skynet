@@ -84,10 +84,13 @@ def _load_base_model_and_tokenizer(config: TrainingConfig) -> tuple[Any, Any, An
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    from skynet.config import resolve_local_model_path
+
     use_cuda = torch.cuda.is_available()
     device = torch.device("cuda" if use_cuda else "cpu")
+    model_source = resolve_local_model_path(config.base_model)
 
-    tokenizer = AutoTokenizer.from_pretrained(config.base_model, use_fast=True)
+    tokenizer = AutoTokenizer.from_pretrained(model_source, use_fast=True)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -117,7 +120,7 @@ def _load_base_model_and_tokenizer(config: TrainingConfig) -> tuple[Any, Any, An
         else:
             model_kwargs["torch_dtype"] = torch.float32
 
-    model = AutoModelForCausalLM.from_pretrained(config.base_model, **model_kwargs)
+    model = AutoModelForCausalLM.from_pretrained(model_source, **model_kwargs)
     if not use_cuda:
         model.to(device)
     return model, tokenizer, device

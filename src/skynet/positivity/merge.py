@@ -75,6 +75,8 @@ def merge_lora_without_bloat(
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    from skynet.config import resolve_local_model_path
+
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     adapter_dir = Path(adapter_path)
@@ -82,7 +84,8 @@ def merge_lora_without_bloat(
     use_cuda = torch.cuda.is_available()
     dtype = _resolve_dtype(precision, use_cuda=use_cuda)
 
-    base_path = Path(base_model)
+    resolved_base = resolve_local_model_path(base_model)
+    base_path = Path(resolved_base)
     base_disk_bytes = _directory_weight_bytes(base_path) if base_path.is_dir() else None
     if base_disk_bytes == 0:
         base_disk_bytes = None
@@ -91,7 +94,7 @@ def merge_lora_without_bloat(
         model = base_model_override
     else:
         model = AutoModelForCausalLM.from_pretrained(
-            str(base_model),
+            resolved_base,
             torch_dtype=dtype,
             low_cpu_mem_usage=True,
         )
@@ -114,7 +117,7 @@ def merge_lora_without_bloat(
     if tokenizer_override is not None:
         tokenizer_override.save_pretrained(str(out_path))
     else:
-        tok_source = adapter_dir if (adapter_dir / "tokenizer_config.json").exists() else base_model
+        tok_source = adapter_dir if (adapter_dir / "tokenizer_config.json").exists() else resolved_base
         tokenizer = AutoTokenizer.from_pretrained(str(tok_source))
         tokenizer.save_pretrained(str(out_path))
 

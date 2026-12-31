@@ -144,12 +144,32 @@ def _cmd_agent(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_download(args: argparse.Namespace) -> int:
+    from huggingface_hub import snapshot_download
+
+    model_id: str = args.model
+    out_dir = Path(args.output) if args.output else Path("models") / model_id.split("/")[-1]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Lade {model_id} nach {out_dir} ...")
+    saved_path = snapshot_download(
+        repo_id=model_id,
+        local_dir=str(out_dir),
+    )
+    print(f"Download abgeschlossen: {saved_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skynet",
         description="Skynet Positivity: Korrektives Token-Span-Training für Windows-MCP ohne Bestrafung & Bloat.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_dl = sub.add_parser("download", help="Basismodell (Standard: Qwen/Qwen2.5-7B-Instruct) lokal herunterladen.")
+    p_dl.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct", help="HuggingFace-Modell-ID.")
+    p_dl.add_argument("--output", default=None, help="Zielordner (Standard: models/<Modellname>).")
+    p_dl.set_defaults(func=_cmd_download)
 
     p_val = sub.add_parser("validate", help="Datensätze mit Anti-Bloat & Windows-MCP-Schema prüfen.")
     p_val.add_argument("files", nargs="+", help="JSONL-Trainingsdateien.")
