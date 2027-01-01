@@ -77,6 +77,15 @@ def render_prompt(messages: Sequence[ChatMessage], tokenizer: Any | None = None)
     return "".join(chunks)
 
 
+def _extract_grounding_source(messages: Sequence[ChatMessage]) -> str | None:
+    """Collect raw source text from `<source_document>` or tool outputs for grounding checks."""
+    chunks: list[str] = []
+    for msg in messages:
+        if "<source_document>" in msg.content or msg.role == "tool":
+            chunks.append(msg.content)
+    return "\n".join(chunks) if chunks else None
+
+
 def filter_and_mix_records(
     train_files: Sequence[str | Path],
     *,
@@ -101,6 +110,7 @@ def filter_and_mix_records(
         verdict: FilterVerdict = validate_training_target(
             rec.target,
             draft_text=rec.draft,
+            source_text=_extract_grounding_source(rec.messages),
             allow_expansion=rec.allow_expansion,
             config=filter_config,
             token_counter=token_counter,
@@ -121,6 +131,7 @@ def filter_and_mix_records(
             verdict = validate_training_target(
                 rec.target,
                 draft_text=rec.draft,
+                source_text=_extract_grounding_source(rec.messages),
                 allow_expansion=rec.allow_expansion,
                 config=filter_config,
                 token_counter=token_counter,

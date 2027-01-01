@@ -1,0 +1,64 @@
+# Skynet Horizon Scanning — Kuratierte Starter-Quellenliste (4 Domänen, CH/EU + Global)
+# Alle Quellen laufen ohne Browser/GUI direkt per RSS/Atom oder HTTP.
+# Passe die URLs nach Bedarf an oder setze `enabled: false` für einzelne Feeds.
+
+sources:
+  # 1. KI, Software & Automatisierung
+  - name: "arXiv cs.AI"
+    kind: "rss"
+    url_or_path: "https://rss.arxiv.org/rss/cs.AI"
+    category: "ai_software"
+    max_items: 6
+    enabled: true
+
+  - name: "Hugging Face Blog"
+    kind: "rss"
+    url_or_path: "https://huggingface.co/blog/feed.xml"
+    category: "ai_software"
+    max_items: 5
+    enabled: true
+
+  # 2. Cybersecurity & IT-Infrastruktur
+  - name: "CISA Cybersecurity Advisories"
+    kind: "rss"
+    url_or_path: "https://www.cisa.gov/cybersecurity-advisories/all.xml"
+    category: "cybersecurity"
+    max_items: 6
+    enabled: true
+
+  - name: "BACS / NCSC Schweiz"
+    kind: "url"
+    url_or_path: "https://www.ncsc.admin.ch/ncsc/de/home/aktuell.html"
+    category: "cybersecurity"
+    max_items: 1
+    enabled: true
+
+  # 3. Regulierung, Recht & Geopolitik (Schweiz / EU)
+  - name: "FINMA News (CH)"
+    kind: "rss"
+    url_or_path: "https://www.finma.ch/de/rss/news/"
+    category: "regulation_geo"
+    max_items: 5
+    enabled: true
+
+  - name: "Schweizer Bundesrat Medienmitteilungen"
+    kind: "rss"
+    url_or_path: "https://www.news.admin.ch/NSBSubscriber/message/rss/de/news"
+    category: "regulation_geo"
+    max_items: 6
+    enabled: true
+
+  # 4. Wirtschaft, Märkte & Finanzen
+  - name: "SNB Medienmitteilungen (CH)"
+    kind: "rss"
+    url_or_path: "https://www.snb.ch/public/de/rss/pressrel"
+    category: "markets_economy"
+    max_items: 5
+    enabled: true
+
+  - name: "BIS Press Releases (Global Macro/Finance)"
+    kind: "rss"
+    url_or_path: "https://www.bis.org/doclist/all_pressrels.rss"
+    category: "markets_economy"
+    max_items: 5
+    enabled: true

@@ -24,6 +24,7 @@ adapters/
 
 # Runtime logs & user trajectories (keep curated seed/eval JSONL tracked)
 data/trajectories/
+data/horizon/
 data/corrections.local.jsonl
 *.log
 

@@ -2,11 +2,12 @@
 # Nutzt das bereits gemergte Modell aus Runde 01 als neue Basis (gleiche Parameterzahl!)
 # und mischt 20 % verifizierte Anker-Beispiele aus dem Seed-Datensatz gegen Drift bei.
 
-base_model: "outputs/round_01_qwen25_7b/merged"
+base_model: "outputs/round_01_qwen25_7b_horizon/merged"
 train_files:
   - "data/corrections.local.jsonl"
 replay_files:
   - "data/seed_windows_mcp.jsonl"
+  - "data/seed_horizon_scanning.jsonl"
 replay_ratio: 0.25
 
 output_dir: "outputs/round_02_correction/adapter"

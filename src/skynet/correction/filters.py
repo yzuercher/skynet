@@ -13,6 +13,12 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from skynet.config import AntiBloatFilterConfig
+from skynet.horizon.evidence import detect_hype_language, verify_horizon_signal
+from skynet.horizon.schemas import (
+    extract_horizon_signals,
+    format_horizon_signal,
+    strip_horizon_signals,
+)
 from skynet.mcp_bridge.format import extract_tool_calls, format_tool_call, strip_tool_calls
 from skynet.mcp_bridge.schemas import validate_tool_call
 
@@ -45,12 +51,13 @@ class FilterVerdict:
     warnings: list[str] = field(default_factory=list)
     sycophancy_hits: list[str] = field(default_factory=list)
     has_tool_calls: bool = False
+    has_horizon_signals: bool = False
     estimated_tokens: int = 0
 
 
 def detect_sycophancy(text: str) -> list[str]:
     """Return all matched human-pleasing / sycophancy pattern labels in *text*."""
-    prose = strip_tool_calls(text)
+    prose = strip_horizon_signals(strip_tool_calls(text))
     if not prose:
         return []
     hits: list[str] = []
@@ -71,22 +78,26 @@ def estimate_token_count(text: str, token_counter: Callable[[str], int] | None =
 
 
 def sanitize_tool_turn(text: str) -> str | None:
-    """If *text* contains valid `<tool_call>` block(s), return only canonical tool call(s)."""
+    """If *text* contains valid `<tool_call>` or `<horizon_signal>` block(s), strip wrapper prose."""
     calls, errors = extract_tool_calls(text)
-    if errors or not calls:
-        return None
-    return "\n".join(format_tool_call(call.name, call.arguments) for call in calls)
+    if not errors and calls:
+        return "\n".join(format_tool_call(call.name, call.arguments) for call in calls)
+    signals, h_errors = extract_horizon_signals(text)
+    if not h_errors and signals:
+        return "\n".join(format_horizon_signal(sig) for sig in signals)
+    return None
 
 
 def validate_training_target(
     target_text: str,
     *,
     draft_text: str | None = None,
+    source_text: str | None = None,
     allow_expansion: bool = False,
     config: AntiBloatFilterConfig | None = None,
     token_counter: Callable[[str], int] | None = None,
 ) -> FilterVerdict:
-    """Validate that a target assistant sequence is concise, factual, and schema-valid."""
+    """Validate that a target assistant sequence is concise, factual, grounded, and schema-valid."""
     cfg = config or AntiBloatFilterConfig()
     reasons: list[str] = []
     warnings: list[str] = []
@@ -104,12 +115,23 @@ def validate_training_target(
     if parse_errors:
         reasons.extend(parse_errors)
 
+    signals, horizon_errors = extract_horizon_signals(stripped)
+    if horizon_errors:
+        reasons.extend(horizon_errors)
+
     has_tools = len(calls) > 0
-    surrounding_prose = strip_tool_calls(stripped)
+    has_signals = len(signals) > 0
+    surrounding_prose = strip_horizon_signals(strip_tool_calls(stripped))
 
     if has_tools and cfg.reject_tool_narration and surrounding_prose:
         reasons.append(
             "Tool-call turn contains wrapper narration outside <tool_call> blocks: "
+            f"{surrounding_prose[:80]!r}"
+        )
+
+    if has_signals and cfg.reject_tool_narration and surrounding_prose:
+        reasons.append(
+            "Horizon-signal turn contains wrapper narration outside <horizon_signal> blocks: "
             f"{surrounding_prose[:80]!r}"
         )
 
@@ -120,16 +142,29 @@ def validate_training_target(
                 reasons.extend(res.errors)
             warnings.extend(res.warnings)
 
+    if has_signals:
+        for sig in signals:
+            ver = verify_horizon_signal(sig, source_text=source_text, reject_hype=True)
+            if not ver.valid:
+                reasons.extend(ver.errors)
+            warnings.extend(ver.warnings)
+
     syco_hits = detect_sycophancy(stripped)
     if cfg.reject_sycophancy and syco_hits:
         reasons.append(f"Detected human-pleasing/sycophantic phrasing: {', '.join(syco_hits)}.")
+
+    # Also catch hype language in plain synthesis turns (non-tool prose)
+    if not has_tools and not has_signals:
+        hype_hits = detect_hype_language(stripped)
+        if hype_hits:
+            reasons.append(f"Detected hype/inflation phrasing: {', '.join(hype_hits)}.")
 
     tok_count = estimate_token_count(stripped, token_counter=token_counter)
     token_limit = cfg.max_tool_turn_tokens if has_tools else cfg.max_target_tokens
     if tok_count > token_limit:
         reasons.append(
             f"Target token count {tok_count} exceeds limit {token_limit} "
-            f"({'tool turn' if has_tools else 'text turn'})."
+            f"({'tool turn' if has_tools else 'text/signal turn'})."
         )
 
     if draft_text is not None and not allow_expansion:
@@ -147,5 +182,6 @@ def validate_training_target(
         warnings=warnings,
         sycophancy_hits=syco_hits,
         has_tool_calls=has_tools,
+        has_horizon_signals=has_signals,
         estimated_tokens=tok_count,
     )

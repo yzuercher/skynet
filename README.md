@@ -53,27 +53,29 @@ Separater Download jederzeit möglich über `.\scripts\download_model.ps1` oder 
 
 ### 2. Runde 1 trainieren, verlustfrei mergen & objektiv bewerten
 
-- **Standard — 16–24+ GB VRAM (z. B. RTX 3090 / 4080 / 4090 / 5080 / 5090):** `configs/qwen25_7b_windows_rtx.yaml` (`Qwen/Qwen2.5-7B-Instruct`, reines `bf16`-LoRA → `bf16`-Merge)
-- **Alternative — 8–12 GB VRAM (z. B. RTX 3060 / 4060 / 4070):** `configs/qwen25_3b_windows_rtx.yaml` (`Qwen/Qwen2.5-3B-Instruct`, 4-bit QLoRA → `bf16`-Merge)
+- **Standard — 16–24+ GB VRAM (Windows-MCP + 4-Domänen-Horizon-Scanning):** `configs/qwen25_7b_horizon_rtx.yaml` (`Qwen/Qwen2.5-7B-Instruct`, reines `bf16`-LoRA → `bf16`-Merge)
+- **Nur Windows-MCP (7B):** `configs/qwen25_7b_windows_rtx.yaml`
+- **Alternative — 8–12 GB VRAM (3B):** `configs/qwen25_3b_windows_rtx.yaml` (`Qwen/Qwen2.5-3B-Instruct`, 4-bit QLoRA → `bf16`-Merge)
 
 ```powershell
 .\scripts\train_round.ps1
 ```
 
-Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b/merged/`:
+Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b_horizon/merged/`:
 - das eigenständige gemergte Modell (exakt gleiche Parameterzahl wie das Basismodell),
 - `merge_report.json` (Nachweis `param_delta == 0` und exakter Speicher-Vergleich gegen `models/Qwen2.5-7B-Instruct`),
-- `eval_report.json` (objektive Metriken auf `data/eval_windows_mcp.jsonl`).
+- `eval_mcp_report.json` & `eval_horizon_report.json` (objektive Metriken inkl. False-Alert-Rate, Evidenz-Grounding, Anti-Hype & Bloat-Ratio).
 
-### 3. Live-Betrieb mit `CursorTouch/Windows-MCP` & iterativer Korrektur-Loop
+### 3. Horizon Scanning im Skynet Harness (4 Domänen: KI/Software, Märkte, Cybersecurity, Regulierung CH/EU)
 
 ```powershell
-# 1. Agent gegen lokalen Windows-MCP-Server laufen lassen (zeichnet Trajektorien auf)
-.\.venv\Scripts\skynet.exe agent `
-  --model outputs/round_01_qwen25_7b/merged `
-  --task "Liste die 5 Prozesse mit höchster RAM-Nutzung."
+# 1. Horizon-Scan über konfigurierte RSS/HTTP-Quellen (erstellt Delta-Briefing + loggt Trajektorien)
+.\.venv\Scripts\skynet.exe scan `
+  --model outputs/round_01_qwen25_7b_horizon/merged `
+  --sources configs/horizon_sources.yaml `
+  --notify-mcp
 
-# 2. Fehlerhafte oder geschwätzige Schritte positiv korrigieren (zeigt Span-Diff mit 0 Strafgradient)
+# 2. Fehlerhafte Bewertungen, Hype oder falsche Tool-Calls positiv korrigieren (0 Strafgradient)
 .\.venv\Scripts\skynet.exe correct `
   --trajectories data/trajectories `
   --output data/corrections.local.jsonl
@@ -82,7 +84,13 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b/merged/`:
 .\scripts\train_round.ps1 -Config configs/round_02_correction.yaml
 ```
 
-> **Tipp für schnelle Inferenz:** Du kannst das gemergte Modell auch über einen lokalen OpenAI-kompatiblen Server (`llama-server`, `vLLM`, `LM Studio`) bereitstellen und per `--api-url http://127.0.0.1:8080/v1` an `skynet agent` oder `skynet eval` anbinden.
+> **Wie der Horizon-Harness Halluzinationen & Hype verhindert:**
+> - **Non-GUI-first Ingestion (`src/skynet/horizon/sources.py`):** Liest RSS/Atom/HTTP direkt (`configs/horizon_sources.yaml`), ohne langsames Browser-Klicken.
+> - **Delta-Deduplizierung (`src/skynet/horizon/store.py`):** Meldet nur **neue Signale** oder **Reifegrad-Wechsel** (`weak_signal` → `emerging_trend`); bereits bekannte Meldungen & `noise` werden aus dem Briefing unterdrückt.
+> - **Deterministischer Evidenz- & Anti-Hype-Verifier (`src/skynet/horizon/evidence.py`):** Prüft jedes `<horizon_signal>`-JSON auf wörtlichen Fakten-/Zahlen-/CVE-Beleg im `<source_document>`, erzwingt ein konkretes `counter_signal` und blockiert Hype-Vokabular (*„revolutionär“*, *„bahnbrechend“*, *„Game-Changer“*). Abgelehnte Entwürfe landen direkt im Trajektorien-Log für `skynet correct`.
+> - **Kein Notification-Spam:** Windows-MCP `Notification` wird ausschließlich bei neuen/hochgestuften `alert`-Signalen ausgelöst.
+
+> **Tipp für schnelle Inferenz:** Du kannst das gemergte Modell auch über einen lokalen OpenAI-kompatiblen Server (`llama-server`, `vLLM`, `LM Studio`) bereitstellen und per `--api-url http://127.0.0.1:8080/v1` an `skynet scan`, `skynet agent` oder `skynet eval-horizon` anbinden.
 
 ---
 
@@ -91,12 +99,14 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b/merged/`:
 | Befehl | Funktion |
 |---|---|
 | `skynet download --model Qwen/Qwen2.5-7B-Instruct` | Lädt das Open-Weight-Basismodell lokal nach `models/` herunter (mit Resume) |
-| `skynet validate data/seed_windows_mcp.jsonl --preview 3` | Prüft Datensätze gegen Anti-Bloat & alle 21 Windows-MCP-Schemas + zeigt Span-Diffs |
-| `skynet train --config configs/qwen25_7b_windows_rtx.yaml` | Führt Positivitäts-Training (+ automatischen Zero-Bloat-Merge) aus |
+| `skynet validate data/seed_windows_mcp.jsonl data/seed_horizon_scanning.jsonl` | Prüft Datensätze gegen Anti-Bloat, Anti-Hype, Evidenz-Grounding & 21 MCP-Schemas |
+| `skynet train --config configs/qwen25_7b_horizon_rtx.yaml` | Führt Positivitäts-Training (+ automatischen Zero-Bloat-Merge) aus |
 | `skynet merge --base-model ... --adapter ... --output ...` | Mergt LoRA-Adapter verlustfrei zurück und verifiziert `param_delta == 0` |
+| `skynet scan --model ... --sources configs/horizon_sources.yaml` | Führt den Horizon-Scanning-Harness aus, erzeugt Delta-Briefing & loggt Korrekturfälle |
 | `skynet agent --model ... --task "..."` | Führt das Modell gegen `Windows-MCP` (oder `--mock-mcp`) aus und protokolliert Schritte |
 | `skynet correct --trajectories data/trajectories` | Interaktive Korrektur falscher Tokenreihen ohne Bestrafung |
-| `skynet eval --model ... --eval-file data/eval_windows_mcp.jsonl` | Objektive Messung von Tool-Genauigkeit, Sycophancy-Rate und Bloat-Ratio |
+| `skynet eval --model ... --eval-file data/eval_windows_mcp.jsonl` | Objektive Messung von Windows-MCP-Genauigkeit, Sycophancy-Rate & Bloat-Ratio |
+| `skynet eval-horizon --model ... --eval-file data/eval_horizon_scanning.jsonl` | Objektive Horizon-Metriken: False-Alert-Rate, Evidenz-Grounding, Anti-Hype & Bloat |
 
 ---
 
@@ -104,19 +114,29 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b/merged/`:
 
 ```text
 skynet/
-├── configs/                    # GPU-Konfigurationen (3B, 7B, Round 2+ Korrektur-Loop)
+├── configs/
+│   ├── qwen25_7b_horizon_rtx.yaml  # Standard: 7B bf16 für Windows-MCP + Horizon Scanning
+│   ├── qwen25_7b_windows_rtx.yaml  # 7B bf16 nur Windows-MCP
+│   ├── qwen25_3b_windows_rtx.yaml  # 3B QLoRA (8–12 GB VRAM)
+│   ├── round_02_correction.yaml    # Iterativer Korrektur-Loop mit Replay-Ankern
+│   └── horizon_sources.yaml        # Kuratierte 4-Domänen-Quellenliste (CH/EU + Global)
 ├── data/
-│   ├── seed_windows_mcp.jsonl  # 20 kuratierte Positiv- & Korrektur-Beispiele (DE/EN)
-│   └── eval_windows_mcp.jsonl  # 8 objektive Held-out-Testfälle
+│   ├── seed_windows_mcp.jsonl      # 20 kuratierte Windows-MCP Positiv- & Korrektur-Beispiele
+│   ├── seed_horizon_scanning.jsonl # 29 kuratierte 4-Domänen Horizon-Scanning-Beispiele
+│   ├── eval_windows_mcp.jsonl      # 8 objektive Windows-MCP-Testfälle
+│   ├── eval_horizon_scanning.jsonl # 10 objektive Horizon-Scanning-Testfälle
+│   └── horizon_sample_feed.jsonl   # Offline-Testfeed für lokalen Harness-Dry-Run
 ├── scripts/
-│   ├── setup_windows.ps1       # PowerShell-Setup für Windows + NVIDIA CUDA
-│   └── train_round.ps1         # Ein-Befehl-Pipeline: Validate -> Train -> Merge -> Eval
+│   ├── setup_windows.ps1           # PowerShell-Setup + automatischer 7B-Download
+│   ├── download_model.ps1          # Separater, wiederaufnahmefähiger Modell-Download
+│   └── train_round.ps1             # Validate -> Download -> Train -> Merge -> Dual-Eval
 ├── src/skynet/
-│   ├── positivity/             # Span-Masking, streng positiver Loss, Dataset, Trainer, Zero-Bloat-Merge
-│   ├── correction/             # Anti-Sycophancy-/Anti-Bloat-Filter, JSONL-Store, Review-CLI
-│   ├── mcp_bridge/             # 21 CursorTouch/Windows-MCP-Schemas, Tool-Format, Stdio-/Mock-Client
-│   ├── agent/                  # Lokaler Agent-Loop (Transformers / OpenAI-API) + Trajektorien-Log
-│   ├── eval/                   # Objektive Anti-Bloat- & Tool-Accuracy-Metriken
-│   └── cli.py                  # `skynet` CLI
-└── tests/                      # Unit-Tests + Offline-CPU-PyTorch/PEFT-Training- & Merge-Smoke-Test
+│   ├── positivity/                 # Span-Masking, streng positiver Loss, Dataset, Trainer, Zero-Bloat-Merge
+│   ├── horizon/                    # Horizon-Schemas, Evidenz-/Anti-Hype-Verifier, RSS-Ingestion, Delta-Store, Harness
+│   ├── correction/                 # Anti-Sycophancy-/Anti-Bloat-Filter, JSONL-Store, Review-CLI
+│   ├── mcp_bridge/                 # 21 CursorTouch/Windows-MCP-Schemas, Tool-Format, Stdio-/Mock-Client
+│   ├── agent/                      # Lokaler Agent-Loop (Transformers / OpenAI-API) + Trajektorien-Log
+│   ├── eval/                       # Objektive Windows-MCP- & Horizon-Scanning-Evaluationssuiten
+│   └── cli.py                      # `skynet` CLI
+└── tests/                          # Unit-Tests + Horizon-Harness-Tests + Offline-CPU-PyTorch-Smoke-Test
 ```

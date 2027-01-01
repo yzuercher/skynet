@@ -1,0 +1,59 @@
+# Skynet Positivity — Horizon Scanning + Windows-MCP (Qwen2.5-7B-Instruct, reines bf16-LoRA)
+# Trainiert Windows-MCP-Tool-Orchestrierung + 4-Domänen-Horizon-Scanning (KI/Software,
+# Wirtschaft/Märkte, Cybersecurity, Regulierung CH/EU) ohne Bestrafung, Hype oder Parameter-Bloat.
+
+base_model: "Qwen/Qwen2.5-7B-Instruct"
+train_files:
+  - "data/seed_windows_mcp.jsonl"
+  - "data/seed_horizon_scanning.jsonl"
+replay_files: []
+replay_ratio: 0.2
+
+output_dir: "outputs/round_01_qwen25_7b_horizon/adapter"
+merged_output_dir: "outputs/round_01_qwen25_7b_horizon/merged"
+
+max_seq_len: 2048
+epochs: 3
+batch_size: 1
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.08
+max_grad_norm: 1.0
+seed: 42
+
+precision: "bf16"
+use_4bit: false
+gradient_checkpointing: true
+merge_after_train: true
+max_disk_growth_ratio: 1.05
+
+positivity:
+  correction_weight: 1.0
+  anchor_weight: 0.15
+  pure_positive_weight: 1.0
+  boundary_boost_tokens: 1
+  label_smoothing: 0.0
+
+filters:
+  reject_sycophancy: true
+  reject_tool_narration: true
+  require_valid_mcp_schema: true
+  max_target_chars: 1800
+  max_target_tokens: 384
+  max_tool_turn_tokens: 256
+  max_expansion_ratio: 2.0
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  bias: "none"
