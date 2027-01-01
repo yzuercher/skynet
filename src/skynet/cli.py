@@ -535,15 +535,18 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         json_out = args.json_out or (default_dir / "comparison_report.json")
         md_out = args.md_out or (default_dir / "comparison_report.md")
         html_out = args.html_out or (default_dir / "comparison_report.html")
+        svg_out = args.svg_out or (default_dir / "comparison_pillar.svg")
         written = write_comparison_artifacts(
             comparison,
             json_out=json_out,
             md_out=md_out,
             html_out=html_out,
+            svg_out=svg_out,
         )
         print("Vergleichs-Reports gespeichert:")
         print(f"  - Markdown: {written['md']}")
         print(f"  - HTML:     {written['html']}")
+        print(f"  - SVG:      {written['svg']}")
         print(f"  - JSON:     {written['json']}")
 
     return 0
@@ -639,6 +642,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--json-out", default=None, help="Zielpfad für comparison_report.json.")
     p_cmp.add_argument("--md-out", default=None, help="Zielpfad für comparison_report.md.")
     p_cmp.add_argument("--html-out", default=None, help="Zielpfad für comparison_report.html.")
+    p_cmp.add_argument("--svg-out", default=None, help="Zielpfad für Electric-Blue Pillar-Chart (.svg).")
     p_cmp.add_argument("--no-save", action="store_true", help="Keine Vergleichs-Dateien schreiben, nur Terminalausgabe.")
     p_cmp.set_defaults(func=_cmd_compare)
 

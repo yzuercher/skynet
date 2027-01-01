@@ -1055,9 +1055,11 @@ def _render_key_metrics_bar_chart_svg(report: ModelComparisonReport) -> str:
 
     parts: list[str] = [
         (
-            f"<svg class='chart-svg' viewBox='0 0 {total_w} {total_h}' "
+            f"<svg xmlns='http://www.w3.org/2000/svg' class='chart-svg' "
+            f"viewBox='0 0 {total_w} {total_h}' "
             "role='img' aria-label='Balkendiagramm Originalmodell vs. Neueste Version'>"
         ),
+        f"<rect width='{total_w}' height='{total_h}' rx='10' fill='#111827' />",
     ]
     for tick in (0, 25, 50, 75, 100):
         y = baseline_y - (tick / 100.0) * chart_h
@@ -1065,7 +1067,7 @@ def _render_key_metrics_bar_chart_svg(report: ModelComparisonReport) -> str:
             f"<line x1='{pad_left}' y1='{y:.1f}' x2='{total_w - pad_right}' y2='{y:.1f}' "
             f"stroke='#1f2937' stroke-width='1' />"
             f"<text x='{pad_left - 8}' y='{y + 4:.1f}' text-anchor='end' "
-            f"fill='#9ca3af' font-size='11'>{tick}%</text>"
+            f"fill='#9ca3af' font-size='11' font-family='system-ui,Segoe UI,sans-serif'>{tick}%</text>"
         )
 
     for idx, (label, base_val, cand_val) in enumerate(items):
@@ -1087,19 +1089,24 @@ def _render_key_metrics_bar_chart_svg(report: ModelComparisonReport) -> str:
             f"<rect x='{bx:.1f}' y='{by:.1f}' width='{bar_w}' height='{bh:.1f}' rx='4' fill='#64748b'>"
             f"<title>{esc(label)} Original: {b_clamped:.1f}%</title></rect>"
             f"<text x='{bx + bar_w / 2:.1f}' y='{by - 5:.1f}' text-anchor='middle' "
-            f"fill='#cbd5e1' font-size='10.5'>{b_clamped:.0f}%</text>"
-            f"<rect x='{nx:.1f}' y='{cy:.1f}' width='{bar_w}' height='{ch:.1f}' rx='4' fill='#38bdf8'>"
+            f"fill='#cbd5e1' font-size='10.5' font-family='system-ui,Segoe UI,sans-serif'>{b_clamped:.0f}%</text>"
+            f"<rect x='{nx:.1f}' y='{cy:.1f}' width='{bar_w}' height='{ch:.1f}' rx='4' fill='#0066FF'>"
             f"<title>{esc(label)} Neueste Version: {c_clamped:.1f}% ({delta:+.1f} pp)</title></rect>"
             f"<text x='{nx + bar_w / 2:.1f}' y='{cy - 5:.1f}' text-anchor='middle' "
-            f"fill='#e0f2fe' font-size='10.5' font-weight='700'>{c_clamped:.0f}%</text>"
+            f"fill='#93c5fd' font-size='10.5' font-weight='700' font-family='system-ui,Segoe UI,sans-serif'>{c_clamped:.0f}%</text>"
             f"<text x='{cx:.1f}' y='{baseline_y + 18:.1f}' text-anchor='middle' "
-            f"fill='#e5e7eb' font-size='11.5' font-weight='600'>{esc(label)}</text>"
+            f"fill='#e5e7eb' font-size='11.5' font-weight='600' font-family='system-ui,Segoe UI,sans-serif'>{esc(label)}</text>"
             f"<text x='{cx:.1f}' y='{baseline_y + 34:.1f}' text-anchor='middle' "
-            f"fill='{delta_color}' font-size='10.5'>{delta:+.1f} pp</text>"
+            f"fill='{delta_color}' font-size='10.5' font-family='system-ui,Segoe UI,sans-serif'>{delta:+.1f} pp</text>"
         )
 
     parts.append("</svg>")
     return "".join(parts)
+
+
+def render_pillar_svg(report: ModelComparisonReport) -> str:
+    """Render a standalone Electric-Blue (#0066FF) pillar chart SVG file."""
+    return _render_key_metrics_bar_chart_svg(report) + "\n"
 
 
 def render_html_report(report: ModelComparisonReport) -> str:
@@ -1300,7 +1307,7 @@ def render_html_report(report: ModelComparisonReport) -> str:
     <h2>Leistungsvergleich — Wichtigste Metriken (höher = besser)</h2>
     <div class="legend">
       <span><span class="swatch" style="background:#64748b"></span>Originalmodell</span>
-      <span><span class="swatch" style="background:#38bdf8"></span>Neueste trainierte Version</span>
+      <span><span class="swatch" style="background:#0066FF"></span>Neueste trainierte Version (Electric Blue)</span>
     </div>
     <div class="chart-box">{key_chart_svg}</div>
   </section>
@@ -1337,8 +1344,9 @@ def write_comparison_artifacts(
     json_out: str | Path | None = None,
     md_out: str | Path | None = None,
     html_out: str | Path | None = None,
+    svg_out: str | Path | None = None,
 ) -> dict[str, Path]:
-    """Persist JSON, Markdown, and/or HTML comparison reports to disk."""
+    """Persist JSON, Markdown, HTML, and/or standalone Electric-Blue SVG pillar chart to disk."""
     written: dict[str, Path] = {}
     if json_out is not None:
         p = Path(json_out)
@@ -1355,4 +1363,9 @@ def write_comparison_artifacts(
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(render_html_report(report), encoding="utf-8")
         written["html"] = p
+    if svg_out is not None:
+        p = Path(svg_out)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(render_pillar_svg(report), encoding="utf-8")
+        written["svg"] = p
     return written

@@ -280,6 +280,7 @@ def test_discovery_ancestry_tracing_history_and_cli_compare(tmp_path: Path, caps
     assert (r2_dir / "comparison_report.json").is_file()
     assert (r2_dir / "comparison_report.md").is_file()
     assert (r2_dir / "comparison_report.html").is_file()
+    assert (r2_dir / "comparison_pillar.svg").is_file()
 
     md_text = (r2_dir / "comparison_report.md").read_text(encoding="utf-8")
     assert "eval-001" in md_text
@@ -288,12 +289,17 @@ def test_discovery_ancestry_tracing_history_and_cli_compare(tmp_path: Path, caps
 
     html_text = (r2_dir / "comparison_report.html").read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html_text
-    assert "<svg class='chart-svg'" in html_text
+    assert "class='chart-svg'" in html_text
+    assert "#0066FF" in html_text
     assert "Gesamt-Score" in html_text
     assert "Anti-Hype" in html_text
     # Ensure XML-like tags in predictions are properly HTML-escaped
     assert "&lt;tool_call&gt;" in html_text
     assert "&lt;horizon_signal&gt;" in html_text
+
+    svg_text = (r2_dir / "comparison_pillar.svg").read_text(encoding="utf-8")
+    assert svg_text.startswith("<svg ")
+    assert "#0066FF" in svg_text
 
 
 def test_cli_compare_reports_only_fails_when_missing(tmp_path: Path, capsys) -> None:
