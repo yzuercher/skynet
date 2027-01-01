@@ -288,6 +288,9 @@ def test_discovery_ancestry_tracing_history_and_cli_compare(tmp_path: Path, caps
 
     html_text = (r2_dir / "comparison_report.html").read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html_text
+    assert "<svg class='chart-svg'" in html_text
+    assert "Gesamt-Score" in html_text
+    assert "Anti-Hype" in html_text
     # Ensure XML-like tags in predictions are properly HTML-escaped
     assert "&lt;tool_call&gt;" in html_text
     assert "&lt;horizon_signal&gt;" in html_text

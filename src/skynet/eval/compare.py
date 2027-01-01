@@ -987,6 +987,121 @@ def render_markdown_report(report: ModelComparisonReport) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _render_key_metrics_bar_chart_svg(report: ModelComparisonReport) -> str:
+    """Render an offline grouped SVG bar chart of headline metrics (0-100%, higher = better)."""
+    esc = html.escape
+    items: list[tuple[str, float, float]] = [
+        ("Gesamt-Score", report.baseline_score, report.candidate_score),
+    ]
+    if report.mcp is not None:
+        m_map = {m.metric: m for m in report.mcp.metrics}
+        items.extend(
+            [
+                (
+                    "MCP Schema",
+                    m_map["schema_validity_rate"].baseline * 100.0,
+                    m_map["schema_validity_rate"].candidate * 100.0,
+                ),
+                (
+                    "MCP Argumente",
+                    m_map["args_match_accuracy"].baseline * 100.0,
+                    m_map["args_match_accuracy"].candidate * 100.0,
+                ),
+                (
+                    "Ohne Floskeln",
+                    (1.0 - m_map["sycophancy_rate"].baseline) * 100.0,
+                    (1.0 - m_map["sycophancy_rate"].candidate) * 100.0,
+                ),
+            ]
+        )
+    if report.horizon is not None:
+        h_map = {m.metric: m for m in report.horizon.metrics}
+        items.extend(
+            [
+                (
+                    "Horizon Aktion",
+                    h_map["action_accuracy"].baseline * 100.0,
+                    h_map["action_accuracy"].candidate * 100.0,
+                ),
+                (
+                    "Evidenz-Grounding",
+                    h_map["evidence_grounding_rate"].baseline * 100.0,
+                    h_map["evidence_grounding_rate"].candidate * 100.0,
+                ),
+                (
+                    "Ohne False-Alerts",
+                    (1.0 - h_map["false_alert_rate"].baseline) * 100.0,
+                    (1.0 - h_map["false_alert_rate"].candidate) * 100.0,
+                ),
+                (
+                    "Anti-Hype",
+                    (1.0 - h_map["hype_rate"].baseline) * 100.0,
+                    (1.0 - h_map["hype_rate"].candidate) * 100.0,
+                ),
+            ]
+        )
+
+    pad_left = 48
+    pad_right = 20
+    pad_top = 34
+    pad_bottom = 58
+    chart_h = 210
+    group_w = 128
+    bar_w = 34
+    bar_gap = 8
+    total_w = pad_left + pad_right + group_w * len(items)
+    total_h = pad_top + chart_h + pad_bottom
+    baseline_y = pad_top + chart_h
+
+    parts: list[str] = [
+        (
+            f"<svg class='chart-svg' viewBox='0 0 {total_w} {total_h}' "
+            "role='img' aria-label='Balkendiagramm Originalmodell vs. Neueste Version'>"
+        ),
+    ]
+    for tick in (0, 25, 50, 75, 100):
+        y = baseline_y - (tick / 100.0) * chart_h
+        parts.append(
+            f"<line x1='{pad_left}' y1='{y:.1f}' x2='{total_w - pad_right}' y2='{y:.1f}' "
+            f"stroke='#1f2937' stroke-width='1' />"
+            f"<text x='{pad_left - 8}' y='{y + 4:.1f}' text-anchor='end' "
+            f"fill='#9ca3af' font-size='11'>{tick}%</text>"
+        )
+
+    for idx, (label, base_val, cand_val) in enumerate(items):
+        b_clamped = min(100.0, max(0.0, base_val))
+        c_clamped = min(100.0, max(0.0, cand_val))
+        gx = pad_left + idx * group_w
+        cx = gx + group_w / 2.0
+        bx = cx - bar_w - bar_gap / 2.0
+        nx = cx + bar_gap / 2.0
+
+        bh = (b_clamped / 100.0) * chart_h
+        ch = (c_clamped / 100.0) * chart_h
+        by = baseline_y - bh
+        cy = baseline_y - ch
+        delta = c_clamped - b_clamped
+        delta_color = "#5eead4" if delta > 0.05 else ("#fca5a5" if delta < -0.05 else "#9ca3af")
+
+        parts.append(
+            f"<rect x='{bx:.1f}' y='{by:.1f}' width='{bar_w}' height='{bh:.1f}' rx='4' fill='#64748b'>"
+            f"<title>{esc(label)} Original: {b_clamped:.1f}%</title></rect>"
+            f"<text x='{bx + bar_w / 2:.1f}' y='{by - 5:.1f}' text-anchor='middle' "
+            f"fill='#cbd5e1' font-size='10.5'>{b_clamped:.0f}%</text>"
+            f"<rect x='{nx:.1f}' y='{cy:.1f}' width='{bar_w}' height='{ch:.1f}' rx='4' fill='#38bdf8'>"
+            f"<title>{esc(label)} Neueste Version: {c_clamped:.1f}% ({delta:+.1f} pp)</title></rect>"
+            f"<text x='{nx + bar_w / 2:.1f}' y='{cy - 5:.1f}' text-anchor='middle' "
+            f"fill='#e0f2fe' font-size='10.5' font-weight='700'>{c_clamped:.0f}%</text>"
+            f"<text x='{cx:.1f}' y='{baseline_y + 18:.1f}' text-anchor='middle' "
+            f"fill='#e5e7eb' font-size='11.5' font-weight='600'>{esc(label)}</text>"
+            f"<text x='{cx:.1f}' y='{baseline_y + 34:.1f}' text-anchor='middle' "
+            f"fill='{delta_color}' font-size='10.5'>{delta:+.1f} pp</text>"
+        )
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def render_html_report(report: ModelComparisonReport) -> str:
     """Render a self-contained, offline-openable HTML comparison dashboard."""
     esc = html.escape
@@ -997,6 +1112,7 @@ def render_html_report(report: ModelComparisonReport) -> str:
         "REGRESSED": ("#b91c1c", "#fee2e2"),
     }
     v_fg, v_bg = verdict_colors[report.verdict]
+    key_chart_svg = _render_key_metrics_bar_chart_svg(report)
 
     suite_sections: list[str] = []
     for suite in (report.mcp, report.horizon):
@@ -1128,6 +1244,10 @@ def render_html_report(report: ModelComparisonReport) -> str:
   .kpi-label {{ font-size:0.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }}
   .kpi-val {{ font-size:1.4rem; font-weight:700; margin:4px 0; }}
   .muted {{ color:var(--muted); font-size:0.88rem; }}
+  .legend {{ display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:8px; font-size:0.86rem; color:var(--muted); }}
+  .swatch {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }}
+  .chart-box {{ width:100%; overflow-x:auto; }}
+  .chart-svg {{ width:100%; min-width:560px; height:auto; display:block; }}
   .suite-head {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:12px; }}
   .suite-score {{ font-size:1.1rem; }}
   table {{ width:100%; border-collapse:collapse; margin-top:10px; font-size:0.92rem; }}
@@ -1175,6 +1295,15 @@ def render_html_report(report: ModelComparisonReport) -> str:
     </div>
     {merge_card}
   </div>
+
+  <section class="card">
+    <h2>Leistungsvergleich — Wichtigste Metriken (höher = besser)</h2>
+    <div class="legend">
+      <span><span class="swatch" style="background:#64748b"></span>Originalmodell</span>
+      <span><span class="swatch" style="background:#38bdf8"></span>Neueste trainierte Version</span>
+    </div>
+    <div class="chart-box">{key_chart_svg}</div>
+  </section>
 
   {history_html}
 
