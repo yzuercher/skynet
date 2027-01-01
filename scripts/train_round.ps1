@@ -7,12 +7,15 @@
     3) Trainiert per korrektivem Token-Span-SFT + LoRA
     4) Mergt Adapter verlustfrei zurück in die Basisgewichte (0 Parameter-Bloat)
     5) Bewertet das gemergte Modell objektiv (Windows-MCP + Horizon Scanning)
+    6) Vergleicht den Fortschritt direkt gegen das Originalmodell (cached Baseline + HTML/MD/JSON-Report)
 #>
 param(
     [string]$Config = "configs/qwen25_7b_horizon_rtx.yaml",
     [string]$EvalMcpFile = "data/eval_windows_mcp.jsonl",
     [string]$EvalHorizonFile = "data/eval_horizon_scanning.jsonl",
-    [switch]$SkipEval
+    [string]$OriginalModel = "",
+    [switch]$SkipEval,
+    [switch]$SkipCompare
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,4 +45,18 @@ if (-not $SkipEval) {
 
     Write-Host "`n=== Schritt 4b: Objektive Evaluation — Horizon Scanning ($MergedDir) ==="
     & $VenvPython -m skynet.cli eval-horizon --model $MergedDir --eval-file $EvalHorizonFile --report-out "$MergedDir/eval_horizon_report.json"
+
+    if (-not $SkipCompare) {
+        Write-Host "`n=== Schritt 4c: Fortschrittsvergleich (Originalmodell vs. $MergedDir) ==="
+        $CompareArgs = @(
+            "-m", "skynet.cli", "compare",
+            "--candidate", $MergedDir,
+            "--eval-mcp-file", $EvalMcpFile,
+            "--eval-horizon-file", $EvalHorizonFile
+        )
+        if ($OriginalModel -ne "") {
+            $CompareArgs += @("--baseline", $OriginalModel)
+        }
+        & $VenvPython @CompareArgs
+    }
 }

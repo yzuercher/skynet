@@ -64,7 +64,20 @@ Separater Download jederzeit möglich über `.\scripts\download_model.ps1` oder 
 Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b_horizon/merged/`:
 - das eigenständige gemergte Modell (exakt gleiche Parameterzahl wie das Basismodell),
 - `merge_report.json` (Nachweis `param_delta == 0` und exakter Speicher-Vergleich gegen `models/Qwen2.5-7B-Instruct`),
-- `eval_mcp_report.json` & `eval_horizon_report.json` (objektive Metriken inkl. False-Alert-Rate, Evidenz-Grounding, Anti-Hype & Bloat-Ratio).
+- `eval_mcp_report.json` & `eval_horizon_report.json` (objektive Metriken inkl. False-Alert-Rate, Evidenz-Grounding, Anti-Hype & Bloat-Ratio),
+- `comparison_report.md`, `comparison_report.html` & `comparison_report.json` (direkter Fortschrittsvergleich **Originalmodell vs. neueste Version** inkl. Side-by-Side-Diffs und Runden-Verlauf; die Original-Baseline wird einmalig unter `outputs/baseline_<Modell>/` gecacht).
+
+### 2b. Trainingsfortschritt jederzeit prüfen (Originalmodell vs. neueste Version)
+
+```powershell
+# Vergleicht automatisch Originalmodell (z. B. models\Qwen2.5-7B-Instruct) mit der
+# neuesten Version in outputs\*\merged und öffnet das interaktive HTML-Dashboard im Browser:
+.\scripts\compare_models.ps1 -OpenHtml
+
+# Oder direkt über die CLI (mit beliebigen Modellpfaden oder bereits erzeugten JSON-Reports):
+.\.venv\Scripts\skynet.exe compare
+.\.venv\Scripts\skynet.exe compare --baseline models/Qwen2.5-7B-Instruct --candidate outputs/round_02_correction/merged
+```
 
 ### 3. Horizon Scanning im Skynet Harness (4 Domänen: KI/Software, Märkte, Cybersecurity, Regulierung CH/EU)
 
@@ -107,6 +120,7 @@ Nach Abschluss liegen im Zielordner `outputs/round_01_qwen25_7b_horizon/merged/`
 | `skynet correct --trajectories data/trajectories` | Interaktive Korrektur falscher Tokenreihen ohne Bestrafung |
 | `skynet eval --model ... --eval-file data/eval_windows_mcp.jsonl` | Objektive Messung von Windows-MCP-Genauigkeit, Sycophancy-Rate & Bloat-Ratio |
 | `skynet eval-horizon --model ... --eval-file data/eval_horizon_scanning.jsonl` | Objektive Horizon-Metriken: False-Alert-Rate, Evidenz-Grounding, Anti-Hype & Bloat |
+| `skynet compare [--baseline ... --candidate ...]` | Vergleicht Originalmodell vs. neueste Version (Delta-Tabelle, Side-by-Side-Diffs, HTML/MD/JSON-Report & Runden-Verlauf) |
 
 ---
 
@@ -129,7 +143,8 @@ skynet/
 ├── scripts/
 │   ├── setup_windows.ps1           # PowerShell-Setup + automatischer 7B-Download
 │   ├── download_model.ps1          # Separater, wiederaufnahmefähiger Modell-Download
-│   └── train_round.ps1             # Validate -> Download -> Train -> Merge -> Dual-Eval
+│   ├── train_round.ps1             # Validate -> Download -> Train -> Merge -> Dual-Eval -> Compare
+│   └── compare_models.ps1          # Fortschrittsvergleich Originalmodell vs. neueste Version (+ HTML-Dashboard)
 ├── src/skynet/
 │   ├── positivity/                 # Span-Masking, streng positiver Loss, Dataset, Trainer, Zero-Bloat-Merge
 │   ├── horizon/                    # Horizon-Schemas, Evidenz-/Anti-Hype-Verifier, RSS-Ingestion, Delta-Store, Harness

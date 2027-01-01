@@ -40,7 +40,9 @@ class TransformersBackend:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        self.model_name = str(model_path)
+        from skynet.config import resolve_local_model_path
+
+        self.model_name = resolve_local_model_path(model_path)
         self.temperature = temperature
         use_cuda = torch.cuda.is_available()
         self.device = torch.device("cuda" if use_cuda else "cpu")
@@ -65,6 +67,20 @@ class TransformersBackend:
         if not use_cuda:
             self.model.to(self.device)
         self.model.eval()
+
+    def close(self) -> None:
+        """Release model weights and CUDA cache so another checkpoint can be loaded safely."""
+        import gc
+
+        import torch
+
+        if hasattr(self, "model"):
+            del self.model
+        if hasattr(self, "tokenizer"):
+            del self.tokenizer
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     def generate(self, messages: Sequence[ChatMessage], *, max_new_tokens: int = 256) -> str:
         import torch
@@ -107,10 +123,15 @@ class OpenAICompatibleBackend:
         self.temperature = temperature
         self.timeout_sec = timeout_sec
 
+    def close(self) -> None:
+        """No-op for symmetry with TransformersBackend."""
+
     def generate(self, messages: Sequence[ChatMessage], *, max_new_tokens: int = 256) -> str:
-        payload = {
-            "model": self.model_name,
-            "messages": [
+        api_messages: list[dict[str, str]] = []
+        if not any(m.role == "system" for m in messages):
+            api_messages.append({"role": "system", "content": build_system_prompt()})
+        for m in messages:
+            api_messages.append(
                 {
                     "role": "user" if m.role == "tool" else m.role,
                     "content": (
@@ -119,8 +140,10 @@ class OpenAICompatibleBackend:
                         else m.content
                     ),
                 }
-                for m in messages
-            ],
+            )
+        payload = {
+            "model": self.model_name,
+            "messages": api_messages,
             "max_tokens": max_new_tokens,
             "temperature": self.temperature,
         }

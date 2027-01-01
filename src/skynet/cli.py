@@ -8,6 +8,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from skynet.config import AntiBloatFilterConfig, PositivityLossConfig, load_training_config
 from skynet.correction.workflow import run_interactive_review
@@ -266,6 +267,288 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _evaluate_missing_suites(
+    *,
+    model_ref: str,
+    api_url: str | None,
+    precision: str,
+    need_mcp: bool,
+    need_horizon: bool,
+    eval_mcp_file: str,
+    eval_horizon_file: str,
+    mcp_out: Path | None,
+    horizon_out: Path | None,
+    max_new_tokens_mcp: int,
+    max_new_tokens_horizon: int,
+) -> tuple[Any | None, Any | None]:
+    from skynet.agent.loop import OpenAICompatibleBackend, TransformersBackend
+    from skynet.eval.horizon_metrics import evaluate_horizon_predictions, load_horizon_eval_cases
+    from skynet.eval.metrics import evaluate_predictions, load_eval_cases
+
+    if not need_mcp and not need_horizon:
+        return None, None
+
+    if api_url:
+        backend: Any = OpenAICompatibleBackend(base_url=api_url, model_name=model_ref)
+    else:
+        backend = TransformersBackend(model_path=model_ref, precision=precision)
+
+    mcp_rep = None
+    horizon_rep = None
+    try:
+        if need_mcp:
+            cases = load_eval_cases(eval_mcp_file)
+            preds = [
+                backend.generate(case.messages, max_new_tokens=max_new_tokens_mcp) for case in cases
+            ]
+            mcp_rep = evaluate_predictions(cases, preds)
+            if mcp_out is not None:
+                mcp_out.parent.mkdir(parents=True, exist_ok=True)
+                mcp_out.write_text(
+                    json.dumps(asdict(mcp_rep), indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+        if need_horizon:
+            h_cases = load_horizon_eval_cases(eval_horizon_file)
+            h_preds = [
+                backend.generate(case.messages, max_new_tokens=max_new_tokens_horizon)
+                for case in h_cases
+            ]
+            horizon_rep = evaluate_horizon_predictions(h_cases, h_preds)
+            if horizon_out is not None:
+                horizon_out.parent.mkdir(parents=True, exist_ok=True)
+                horizon_out.write_text(
+                    json.dumps(asdict(horizon_rep), indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+    finally:
+        backend.close()
+
+    return mcp_rep, horizon_rep
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    from skynet.config import resolve_local_model_path
+    from skynet.eval.compare import (
+        HORIZON_REPORT_FILENAME,
+        MCP_REPORT_FILENAME,
+        baseline_cache_dir_for_model,
+        build_progress_history,
+        compare_model_reports,
+        discover_latest_merged_model,
+        load_horizon_report,
+        load_mcp_report,
+        load_merge_audit,
+        render_terminal_summary,
+        resolve_original_base_model,
+        write_comparison_artifacts,
+    )
+
+    outputs_root = Path(args.outputs_dir)
+    explicit_report_mode = any(
+        [
+            args.baseline_mcp_report,
+            args.candidate_mcp_report,
+            args.baseline_horizon_report,
+            args.candidate_horizon_report,
+        ]
+    )
+
+    candidate_model = args.candidate
+    if candidate_model is None and not explicit_report_mode and not args.candidate_dir:
+        latest = discover_latest_merged_model(outputs_root)
+        if latest is None:
+            print(
+                f"Keine trainierte Modellversion unter '{outputs_root}/*/merged' gefunden. "
+                "Bitte zuerst trainieren oder `--candidate <pfad>` bzw. Report-Dateien angeben.",
+                file=sys.stderr,
+            )
+            return 2
+        candidate_model = str(latest)
+
+    if args.baseline:
+        baseline_model: str | None = resolve_local_model_path(args.baseline)
+    elif not explicit_report_mode and not args.baseline_dir:
+        traced_base = resolve_original_base_model(candidate_model)
+        baseline_model = resolve_local_model_path(traced_base)
+    else:
+        baseline_model = None
+
+    if args.baseline_dir:
+        baseline_dir = Path(args.baseline_dir)
+    elif baseline_model is not None:
+        baseline_dir = baseline_cache_dir_for_model(baseline_model, outputs_root=outputs_root)
+    else:
+        baseline_dir = None
+
+    if args.candidate_dir:
+        candidate_dir = Path(args.candidate_dir)
+    elif candidate_model is not None and Path(candidate_model).is_dir():
+        candidate_dir = Path(candidate_model)
+    elif candidate_model is not None:
+        candidate_dir = outputs_root / f"eval_{Path(candidate_model).name}"
+    else:
+        candidate_dir = None
+
+    if explicit_report_mode:
+        want_mcp = bool(args.baseline_mcp_report and args.candidate_mcp_report)
+        want_horizon = bool(args.baseline_horizon_report and args.candidate_horizon_report)
+    else:
+        want_mcp = args.suite in ("both", "mcp")
+        want_horizon = args.suite in ("both", "horizon")
+
+    base_mcp_path = (
+        Path(args.baseline_mcp_report)
+        if args.baseline_mcp_report
+        else (baseline_dir / MCP_REPORT_FILENAME if baseline_dir else None)
+    )
+    cand_mcp_path = (
+        Path(args.candidate_mcp_report)
+        if args.candidate_mcp_report
+        else (candidate_dir / MCP_REPORT_FILENAME if candidate_dir else None)
+    )
+    base_hz_path = (
+        Path(args.baseline_horizon_report)
+        if args.baseline_horizon_report
+        else (baseline_dir / HORIZON_REPORT_FILENAME if baseline_dir else None)
+    )
+    cand_hz_path = (
+        Path(args.candidate_horizon_report)
+        if args.candidate_horizon_report
+        else (candidate_dir / HORIZON_REPORT_FILENAME if candidate_dir else None)
+    )
+
+    base_mcp = None
+    cand_mcp = None
+    base_hz = None
+    cand_hz = None
+
+    if not args.force_eval:
+        if want_mcp and base_mcp_path and base_mcp_path.is_file():
+            base_mcp = load_mcp_report(base_mcp_path)
+        if want_mcp and cand_mcp_path and cand_mcp_path.is_file():
+            cand_mcp = load_mcp_report(cand_mcp_path)
+        if want_horizon and base_hz_path and base_hz_path.is_file():
+            base_hz = load_horizon_report(base_hz_path)
+        if want_horizon and cand_hz_path and cand_hz_path.is_file():
+            cand_hz = load_horizon_report(cand_hz_path)
+
+    need_base_mcp = want_mcp and base_mcp is None
+    need_base_hz = want_horizon and base_hz is None
+    need_cand_mcp = want_mcp and cand_mcp is None
+    need_cand_hz = want_horizon and cand_hz is None
+
+    if args.reports_only or explicit_report_mode:
+        if need_base_mcp or need_base_hz or need_cand_mcp or need_cand_hz:
+            missing = []
+            if need_base_mcp:
+                missing.append(f"Baseline-MCP ({base_mcp_path})")
+            if need_cand_mcp:
+                missing.append(f"Candidate-MCP ({cand_mcp_path})")
+            if need_base_hz:
+                missing.append(f"Baseline-Horizon ({base_hz_path})")
+            if need_cand_hz:
+                missing.append(f"Candidate-Horizon ({cand_hz_path})")
+            print(
+                "Fehlende Eval-Reports im `--reports-only`-Modus: " + ", ".join(missing),
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        if need_base_mcp or need_base_hz:
+            if not baseline_model:
+                print("Für die Baseline-Evaluation fehlt `--baseline`.", file=sys.stderr)
+                return 2
+            print(f"[Baseline] Bewerte Originalmodell ({baseline_model}) -> {baseline_dir} ...")
+            eval_base_mcp, eval_base_hz = _evaluate_missing_suites(
+                model_ref=baseline_model,
+                api_url=args.baseline_api_url or args.api_url,
+                precision=args.precision,
+                need_mcp=need_base_mcp,
+                need_horizon=need_base_hz,
+                eval_mcp_file=args.eval_mcp_file,
+                eval_horizon_file=args.eval_horizon_file,
+                mcp_out=base_mcp_path,
+                horizon_out=base_hz_path,
+                max_new_tokens_mcp=args.max_new_tokens_mcp,
+                max_new_tokens_horizon=args.max_new_tokens_horizon,
+            )
+            if eval_base_mcp is not None:
+                base_mcp = eval_base_mcp
+            if eval_base_hz is not None:
+                base_hz = eval_base_hz
+
+        if need_cand_mcp or need_cand_hz:
+            if not candidate_model:
+                print("Für die Kandidaten-Evaluation fehlt `--candidate`.", file=sys.stderr)
+                return 2
+            print(f"[Aktuell] Bewerte Version ({candidate_model}) -> {candidate_dir} ...")
+            eval_cand_mcp, eval_cand_hz = _evaluate_missing_suites(
+                model_ref=candidate_model,
+                api_url=args.candidate_api_url or args.api_url,
+                precision=args.precision,
+                need_mcp=need_cand_mcp,
+                need_horizon=need_cand_hz,
+                eval_mcp_file=args.eval_mcp_file,
+                eval_horizon_file=args.eval_horizon_file,
+                mcp_out=cand_mcp_path,
+                horizon_out=cand_hz_path,
+                max_new_tokens_mcp=args.max_new_tokens_mcp,
+                max_new_tokens_horizon=args.max_new_tokens_horizon,
+            )
+            if eval_cand_mcp is not None:
+                cand_mcp = eval_cand_mcp
+            if eval_cand_hz is not None:
+                cand_hz = eval_cand_hz
+
+    baseline_label = args.baseline_label or (
+        baseline_model
+        or (str(baseline_dir) if baseline_dir else str(base_mcp_path or base_hz_path))
+    )
+    candidate_label = args.candidate_label or (
+        candidate_model
+        or (str(candidate_dir) if candidate_dir else str(cand_mcp_path or cand_hz_path))
+    )
+
+    merge_audit = load_merge_audit(candidate_dir) if candidate_dir is not None else None
+    history = build_progress_history(
+        baseline_label=Path(baseline_label).name if baseline_label else "Original",
+        baseline_report_dir=baseline_dir,
+        outputs_root=outputs_root,
+    )
+
+    comparison = compare_model_reports(
+        baseline_label=baseline_label,
+        candidate_label=candidate_label,
+        baseline_mcp=base_mcp,
+        candidate_mcp=cand_mcp,
+        baseline_horizon=base_hz,
+        candidate_horizon=cand_hz,
+        merge_audit=merge_audit,
+        history=history,
+    )
+
+    print(render_terminal_summary(comparison))
+
+    if not args.no_save:
+        default_dir = candidate_dir if candidate_dir is not None else outputs_root
+        json_out = args.json_out or (default_dir / "comparison_report.json")
+        md_out = args.md_out or (default_dir / "comparison_report.md")
+        html_out = args.html_out or (default_dir / "comparison_report.html")
+        written = write_comparison_artifacts(
+            comparison,
+            json_out=json_out,
+            md_out=md_out,
+            html_out=html_out,
+        )
+        print("Vergleichs-Reports gespeichert:")
+        print(f"  - Markdown: {written['md']}")
+        print(f"  - HTML:     {written['html']}")
+        print(f"  - JSON:     {written['json']}")
+
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="skynet",
@@ -318,6 +601,46 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval_h.add_argument("--max-new-tokens", type=int, default=320)
     p_eval_h.add_argument("--report-out", default=None)
     p_eval_h.set_defaults(func=_cmd_eval_horizon)
+
+    p_cmp = sub.add_parser(
+        "compare",
+        help="Trainingsfortschritt zwischen Originalmodell und neuester Version objektiv vergleichen.",
+    )
+    p_cmp.add_argument(
+        "--baseline",
+        default=None,
+        help="Originalmodell (Standard: automatisch aus merge_report.json zurückverfolgt, Fallback Qwen/Qwen2.5-7B-Instruct).",
+    )
+    p_cmp.add_argument(
+        "--candidate",
+        default=None,
+        help="Trainierte Modellversion (Standard: automatisch neueste Version unter outputs/*/merged).",
+    )
+    p_cmp.add_argument("--baseline-dir", default=None, help="Ordner für gecachte Original-Eval-Reports.")
+    p_cmp.add_argument("--candidate-dir", default=None, help="Ordner mit Eval-Reports der Zielversion.")
+    p_cmp.add_argument("--baseline-mcp-report", default=None, help="Optional: direkte MCP-Report-JSON der Baseline.")
+    p_cmp.add_argument("--candidate-mcp-report", default=None, help="Optional: direkte MCP-Report-JSON der Zielversion.")
+    p_cmp.add_argument("--baseline-horizon-report", default=None, help="Optional: direkte Horizon-Report-JSON der Baseline.")
+    p_cmp.add_argument("--candidate-horizon-report", default=None, help="Optional: direkte Horizon-Report-JSON der Zielversion.")
+    p_cmp.add_argument("--baseline-label", default=None, help="Anzeigename für das Originalmodell.")
+    p_cmp.add_argument("--candidate-label", default=None, help="Anzeigename für die neue Version.")
+    p_cmp.add_argument("--suite", default="both", choices=["both", "mcp", "horizon"])
+    p_cmp.add_argument("--eval-mcp-file", default="data/eval_windows_mcp.jsonl")
+    p_cmp.add_argument("--eval-horizon-file", default="data/eval_horizon_scanning.jsonl")
+    p_cmp.add_argument("--outputs-dir", default="outputs", help="Wurzelordner für Runden-Verlauf & Baseline-Cache.")
+    p_cmp.add_argument("--api-url", default=None, help="Optional: OpenAI-kompatibler Server für beide Modelle.")
+    p_cmp.add_argument("--baseline-api-url", default=None, help="Optional: OpenAI-kompatibler Server nur für Baseline.")
+    p_cmp.add_argument("--candidate-api-url", default=None, help="Optional: OpenAI-kompatibler Server nur für Zielversion.")
+    p_cmp.add_argument("--precision", default="bf16", choices=["bf16", "fp16", "fp32"])
+    p_cmp.add_argument("--max-new-tokens-mcp", type=int, default=256)
+    p_cmp.add_argument("--max-new-tokens-horizon", type=int, default=320)
+    p_cmp.add_argument("--force-eval", action="store_true", help="Gecachte Reports ignorieren und neu bewerten.")
+    p_cmp.add_argument("--reports-only", action="store_true", help="Nur vorhandene JSON-Reports vergleichen (kein Modell laden).")
+    p_cmp.add_argument("--json-out", default=None, help="Zielpfad für comparison_report.json.")
+    p_cmp.add_argument("--md-out", default=None, help="Zielpfad für comparison_report.md.")
+    p_cmp.add_argument("--html-out", default=None, help="Zielpfad für comparison_report.html.")
+    p_cmp.add_argument("--no-save", action="store_true", help="Keine Vergleichs-Dateien schreiben, nur Terminalausgabe.")
+    p_cmp.set_defaults(func=_cmd_compare)
 
     p_scan = sub.add_parser("scan", help="Horizon-Scanning-Harness über Quellenliste laufen lassen & Delta-Briefing erstellen.")
     p_scan.add_argument("--model", required=True, help="Lokaler Checkpoint-Pfad oder Modellname.")
