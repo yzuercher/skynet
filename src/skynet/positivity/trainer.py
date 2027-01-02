@@ -9,6 +9,7 @@ Key guarantees:
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import random
@@ -16,7 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from skynet.config import TrainingConfig
+from skynet.config import TrainingConfig, transformers_dtype_kwargs
 from skynet.positivity.dataset import (
     PositivityDataCollator,
     PositivityDataset,
@@ -90,7 +91,7 @@ def _load_base_model_and_tokenizer(config: TrainingConfig) -> tuple[Any, Any, An
     device = torch.device("cuda" if use_cuda else "cpu")
     model_source = resolve_local_model_path(config.base_model)
 
-    tokenizer = AutoTokenizer.from_pretrained(model_source, use_fast=True)
+    tokenizer = AutoTokenizer.from_pretrained(model_source)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
@@ -109,16 +110,17 @@ def _load_base_model_and_tokenizer(config: TrainingConfig) -> tuple[Any, Any, An
         model_kwargs["device_map"] = "auto"
     else:
         if use_cuda:
-            model_kwargs["torch_dtype"] = (
+            load_dtype = (
                 torch.bfloat16
                 if config.precision == "bf16"
                 else torch.float16
                 if config.precision == "fp16"
                 else torch.float32
             )
+            model_kwargs.update(transformers_dtype_kwargs(load_dtype))
             model_kwargs["device_map"] = "auto"
         else:
-            model_kwargs["torch_dtype"] = torch.float32
+            model_kwargs.update(transformers_dtype_kwargs(torch.float32))
 
     model = AutoModelForCausalLM.from_pretrained(model_source, **model_kwargs)
     if not use_cuda:
@@ -310,8 +312,13 @@ def train_positivity_model(
     merge_report_dict: dict[str, Any] | None = None
     merged_dir_str: str | None = None
     if config.merge_after_train:
-        # Release quantized/training model before clean full-precision merge.
+        # Release quantized/training model and optimizer states before clean full-precision merge.
         del peft_model
+        del optimizer
+        del scheduler
+        if model_override is None:
+            del model
+        gc.collect()
         if use_cuda:
             torch.cuda.empty_cache()
 

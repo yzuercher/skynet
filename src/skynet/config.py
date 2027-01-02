@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -192,6 +193,29 @@ def resolve_local_model_path(model_ref: str | Path, models_root: str | Path = "m
         return str(candidate)
 
     return ref_str
+
+
+def transformers_dtype_kwargs(dtype: Any, *, version: str | None = None) -> dict[str, Any]:
+    """Return ``{"dtype": dtype}`` on transformers >= 4.56, else ``{"torch_dtype": dtype}``."""
+    raw = version
+    if raw is None:
+        try:
+            import transformers
+
+            raw = str(getattr(transformers, "__version__", "0.0"))
+        except ImportError:
+            raw = "0.0"
+
+    parts: list[int] = []
+    for token in raw.split(".")[:2]:
+        match = re.match(r"^\d+", token.strip())
+        parts.append(int(match.group(0)) if match else 0)
+    while len(parts) < 2:
+        parts.append(0)
+
+    if (parts[0], parts[1]) >= (4, 56):
+        return {"dtype": dtype}
+    return {"torch_dtype": dtype}
 
 
 def load_training_config(path: str | Path) -> TrainingConfig:

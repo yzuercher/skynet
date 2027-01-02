@@ -75,7 +75,7 @@ def merge_lora_without_bloat(
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from skynet.config import resolve_local_model_path
+    from skynet.config import resolve_local_model_path, transformers_dtype_kwargs
 
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
@@ -95,8 +95,8 @@ def merge_lora_without_bloat(
     else:
         model = AutoModelForCausalLM.from_pretrained(
             resolved_base,
-            torch_dtype=dtype,
             low_cpu_mem_usage=True,
+            **transformers_dtype_kwargs(dtype),
         )
 
     base_param_count = count_model_parameters(model)

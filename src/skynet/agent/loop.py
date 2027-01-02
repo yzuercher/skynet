@@ -40,7 +40,7 @@ class TransformersBackend:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        from skynet.config import resolve_local_model_path
+        from skynet.config import resolve_local_model_path, transformers_dtype_kwargs
 
         self.model_name = resolve_local_model_path(model_path)
         self.temperature = temperature
@@ -54,15 +54,15 @@ class TransformersBackend:
             if use_cuda and precision == "fp16"
             else torch.float32
         )
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, use_fast=True)
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         if self.tokenizer.pad_token_id is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
         self.model = AutoModelForCausalLM.from_pretrained(
             self.model_name,
-            torch_dtype=dtype,
             device_map="auto" if use_cuda else None,
             low_cpu_mem_usage=True,
+            **transformers_dtype_kwargs(dtype),
         )
         if not use_cuda:
             self.model.to(self.device)
